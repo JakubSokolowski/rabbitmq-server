@@ -133,7 +133,7 @@ function httpUrl(node: string, path: string): string {
 }
 
 function amqpUrl(node: string): string {
-  return `amqp://${encodeURIComponent(RMQ_USER)}:${encodeURIComponent(RMQ_PASS)}@${node}:${RMQ_AMQP_PORT}/?heartbeat=5`;
+  return `amqp://${encodeURIComponent(RMQ_USER)}:${encodeURIComponent(RMQ_PASS)}@${node}:${RMQ_AMQP_PORT}/?heartbeat=5&frameMax=131072`;
 }
 
 async function mgmtRequest(

@@ -1,0 +1,175 @@
+name: rabbitmq4-quorum-khepri-sim
+
+services:
+  rmq1:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rmq1
+    environment:
+      RABBITMQ_NODENAME: "rabbit@rmq1"
+      RABBITMQ_ERLANG_COOKIE: "savescum-rmq4-sim-cookie"
+      # Rule 7: prevent BEAM scheduler spin-waiting on 1-vCPU Firecracker.
+      ERL_ZFLAGS: "+S 1:1 +SDcpu 1:1 +SDio 1 +sbwt none +sbwtdcpu none +sbwtdio none"
+    ports:
+      - "5672"
+      - "15672"
+    volumes:
+      - rmq1_data:/var/lib/rabbitmq
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/20-savescum.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          pids: 256
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- --header='Authorization: Basic Z3Vlc3Q6Z3Vlc3Q=' http://127.0.0.1:15672/api/health/checks/ready-to-serve-clients >/dev/null",
+        ]
+      interval: 500ms
+      timeout: 3s
+      retries: 120
+    labels:
+      savescum.faults.assert_graceful_shutdown: "true"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "function_clause||case_clause||is corrupted (||CORRUPT||inconsistent_cluster||checksum_mismatch||crc_mismatch"
+      savescum.resources: "true"
+      savescum.resources.interval_ms: "500"
+      savescum.resources.max_fd_growth: "256"
+      savescum.resources.max_thread_growth: "64"
+      savescum.resources.max_rss_growth_mib: "192"
+
+  rmq2:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rmq2
+    environment:
+      RABBITMQ_NODENAME: "rabbit@rmq2"
+      RABBITMQ_ERLANG_COOKIE: "savescum-rmq4-sim-cookie"
+      ERL_ZFLAGS: "+S 1:1 +SDcpu 1:1 +SDio 1 +sbwt none +sbwtdcpu none +sbwtdio none"
+    depends_on:
+      rmq1:
+        condition: service_healthy
+    ports:
+      - "5672"
+      - "15672"
+    volumes:
+      - rmq2_data:/var/lib/rabbitmq
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/20-savescum.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          pids: 256
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- --header='Authorization: Basic Z3Vlc3Q6Z3Vlc3Q=' http://127.0.0.1:15672/api/health/checks/ready-to-serve-clients >/dev/null",
+        ]
+      interval: 500ms
+      timeout: 3s
+      retries: 120
+    labels:
+      savescum.faults.assert_graceful_shutdown: "true"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "function_clause||case_clause||is corrupted (||CORRUPT||inconsistent_cluster||checksum_mismatch||crc_mismatch"
+      savescum.resources: "true"
+      savescum.resources.interval_ms: "500"
+      savescum.resources.max_fd_growth: "256"
+      savescum.resources.max_thread_growth: "64"
+      savescum.resources.max_rss_growth_mib: "192"
+
+  rmq3:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rmq3
+    environment:
+      RABBITMQ_NODENAME: "rabbit@rmq3"
+      RABBITMQ_ERLANG_COOKIE: "savescum-rmq4-sim-cookie"
+      ERL_ZFLAGS: "+S 1:1 +SDcpu 1:1 +SDio 1 +sbwt none +sbwtdcpu none +sbwtdio none"
+    depends_on:
+      rmq1:
+        condition: service_healthy
+    ports:
+      - "5672"
+      - "15672"
+    volumes:
+      - rmq3_data:/var/lib/rabbitmq
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/20-savescum.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          pids: 256
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- --header='Authorization: Basic Z3Vlc3Q6Z3Vlc3Q=' http://127.0.0.1:15672/api/health/checks/ready-to-serve-clients >/dev/null",
+        ]
+      interval: 500ms
+      timeout: 3s
+      retries: 120
+    labels:
+      savescum.faults.assert_graceful_shutdown: "true"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "function_clause||case_clause||is corrupted (||CORRUPT||inconsistent_cluster||checksum_mismatch||crc_mismatch"
+      savescum.resources: "true"
+      savescum.resources.interval_ms: "500"
+      savescum.resources.max_fd_growth: "256"
+      savescum.resources.max_thread_growth: "64"
+      savescum.resources.max_rss_growth_mib: "192"
+
+  driver:
+    build:
+      context: ./driver
+      dockerfile: Dockerfile
+    environment:
+      RMQ_NODES: "rmq1,rmq2,rmq3"
+      RMQ_AMQP_PORT: "5672"
+      RMQ_HTTP_PORT: "15672"
+      RMQ_USER: "guest"
+      RMQ_PASS: "guest"
+    depends_on:
+      rmq1:
+        condition: service_healthy
+      rmq2:
+        condition: service_healthy
+      rmq3:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          pids: 192
+    labels:
+      savescum.role: driver
+      savescum.setup_complete: manual
+      savescum.faults.target: "false"
+      savescum.faults.swarm: "true"
+      savescum.storage.crash_volumes: "true"
+      savescum.faults.power_loss_mode: "mixed"
+      savescum.faults.power_loss_volume_mib: "128"
+      savescum.faults.power_loss_sync_on_setup_complete: "true"
+      savescum.faults.fail_stop_policy: "restart"
+      savescum.faults.initial_delay_ms: "400"
+      savescum.faults.min_interval_ms: "600"
+      savescum.faults.max_interval_ms: "1800"
+      savescum.faults.restart_delay_ms: "300"
+      savescum.faults.sigterm_grace_ms: "8000"
+      savescum.faults.clock_jump_min_ms: "100"
+      savescum.faults.clock_jump_max_ms: "500"
+      savescum.faults.clock_skew_min_ms: "50"
+      savescum.faults.clock_skew_max_ms: "300"
+      savescum.faults.max_concurrent_net_faults: "2"
+      savescum.oracles.log_patterns: "js"
+
+volumes:
+  rmq1_data:
+    labels:
+      savescum.volume_mib: "128"
+  rmq2_data:
+    labels:
+      savescum.volume_mib: "128"
+  rmq3_data:
+    labels:
+      savescum.volume_mib: "128"

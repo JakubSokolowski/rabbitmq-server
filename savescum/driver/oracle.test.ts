@@ -351,12 +351,21 @@ describe("RabbitMqOracle Khepri metadata & canonicalization", () => {
     oracle.beginMetaDelete("exchange", "x.sim.1");
     oracle.confirmMetaDelete("exchange", "x.sim.1");
 
-    // Indeterminate create & stale-follower 404 on active queue.
+    // Indeterminate create & stale-follower 404 after beginMetaDelete on active queue/exchange.
     oracle.beginMetaCreate("queue", "qq.meta.0");
     oracle.beginMetaCreate("queue", "qq.meta.1");
     oracle.confirmMetaCreate("queue", "qq.meta.1");
+    oracle.beginMetaDelete("queue", "qq.meta.1");
     oracle.markMetaDelete404("queue", "qq.meta.1");
     expect(oracle.metaStateOf("queue", "qq.meta.1")).toBe("indeterminate_delete");
+
+    // Stale-follower 404 on an active exchange that actually remains present after heal
+    // must resolve back to "active" rather than falsely flagging khepri_metadata_resurrected.
+    oracle.beginMetaCreate("exchange", "x.sim.4");
+    oracle.confirmMetaCreate("exchange", "x.sim.4");
+    oracle.beginMetaDelete("exchange", "x.sim.4");
+    oracle.markMetaDelete404("exchange", "x.sim.4");
+    expect(oracle.metaStateOf("exchange", "x.sim.4")).toBe("indeterminate_delete");
 
     // Postpone when not converged.
     const postponed = oracle.evaluateConvergedMetadata({
@@ -367,12 +376,13 @@ describe("RabbitMqOracle Khepri metadata & canonicalization", () => {
     });
     expect(postponed.inconclusive).toBe(true);
 
-    // Clean converged snapshot: x.sim.0 present, x.sim.1 absent, qq.meta.0 present (resolves active), qq.meta.1 absent (resolves deleted).
+    // Clean converged snapshot: x.sim.0 and x.sim.4 present, x.sim.1 absent, qq.meta.0 present (resolves active), qq.meta.1 absent (resolves deleted).
     const cleanSnap = canonicalizeKhepriSnapshot({
       exchanges: [
         { name: "ex.main", vhost: "/", type: "direct", durable: true, auto_delete: false },
         { name: "dlx.main", vhost: "/", type: "direct", durable: true, auto_delete: false },
         { name: "x.sim.0", vhost: "/", type: "direct", durable: true, auto_delete: false },
+        { name: "x.sim.4", vhost: "/", type: "direct", durable: true, auto_delete: false },
       ],
       queues: [
         { name: "qq.main", vhost: "/", type: "quorum", durable: true, auto_delete: false },
@@ -388,16 +398,18 @@ describe("RabbitMqOracle Khepri metadata & canonicalization", () => {
       snapshot: cleanSnap,
     });
     expect(okVerdict.ok).toBe(true);
-    expect(okVerdict.resolvedIndeterminateCount).toBe(2);
+    expect(okVerdict.resolvedIndeterminateCount).toBe(3);
     expect(oracle.metaStateOf("queue", "qq.meta.0")).toBe("active");
     expect(oracle.metaStateOf("queue", "qq.meta.1")).toBe("deleted");
+    expect(oracle.metaStateOf("exchange", "x.sim.4")).toBe("active");
 
-    // Now simulate lost x.sim.0 AND resurrected x.sim.1!
+    // Now simulate lost x.sim.0 AND resurrected x.sim.1 (while x.sim.4 stays intact)!
     const brokenSnap = canonicalizeKhepriSnapshot({
       exchanges: [
         { name: "ex.main", vhost: "/", type: "direct", durable: true, auto_delete: false },
         { name: "dlx.main", vhost: "/", type: "direct", durable: true, auto_delete: false },
         { name: "x.sim.1", vhost: "/", type: "direct", durable: true, auto_delete: false },
+        { name: "x.sim.4", vhost: "/", type: "direct", durable: true, auto_delete: false },
       ],
       queues: [
         { name: "qq.main", vhost: "/", type: "quorum", durable: true, auto_delete: false },

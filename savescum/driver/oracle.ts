@@ -660,9 +660,10 @@ export class RabbitMqOracle {
   markMetaDelete404(kind: MetadataEntityKind, name: string): void {
     const key = metadataKey(kind, name);
     const cur = this.metadata.get(key) ?? "absent";
-    if (cur === "active") {
-      // Rule 6: could be a stale minority follower local read during partition;
-      // defer durability judgement to the converged post-heal Khepri snapshot.
+    if (cur === "active" || cur === "indeterminate_create" || cur === "indeterminate_delete") {
+      // Rule 6: beginMetaDelete transitions active/indeterminate_create -> indeterminate_delete
+      // before the HTTP DELETE runs; a 404 from a lagging follower could be a stale local
+      // Khepri read, so keep it indeterminate until the converged post-heal snapshot resolves it.
       this.metadata.set(key, "indeterminate_delete");
       return;
     }
